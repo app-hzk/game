@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Block Blast Clone</title>
+    <style>
+        /* CSS: Desain UI/UX ala Aplikasi Android */
+        :root {
+            --bg-color: #5c7cfa; /* Warna biru cerah ala langit */
+            --grid-bg: #1a1b41;  /* Warna grid gelap */
+            --cell-bg: #2b2e59;  /* Warna sel kosong */
+            --text-color: #ffffff;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            touch-action: none; /* Mencegah layar bergeser saat main di HP */
+        }
+
+        body {
+            background-color: var(--bg-color);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            color: var(--text-color);
+            overflow: hidden;
+        }
+
+        #game-container {
+            width: 100%;
+            max-width: 400px;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        /* Header & Skor */
+        .header {
+            width: 100%;
+            display: flex;
+            justify-content: center;
+            margin-bottom: 20px;
+        }
+
+        .score-board {
+            font-size: 48px;
+            font-weight: bold;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+        }
+
+        /* Papan Grid 8x8 */
+        #grid {
+            display: grid;
+            grid-template-columns: repeat(8, 1fr);
+            grid-template-rows: repeat(8, 1fr);
+            gap: 2px;
+            background-color: var(--grid-bg);
+            padding: 4px;
+            border-radius: 8px;
+            width: 100%;
+            aspect-ratio: 1 / 1; /* Selalu persegi */
+            box-shadow: 0 10px 20px rgba(0,0,0,0.2);
+        }
+
+        .cell {
+            background-color: var(--cell-bg);
+            border-radius: 4px;
+            width: 100%;
+            height: 100%;
+            transition: background-color 0.2s;
+        }
+
+        /* Area Pilihan Balok di Bawah */
+        #tray {
+            display: flex;
+            justify-content: space-between;
+            width: 100%;
+            margin-top: 30px;
+            height: 100px;
+        }
+
+        .shape-container {
+            width: 30%;
+            height: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            position: relative;
+        }
+
+        .shape {
+            display: grid;
+            gap: 2px;
+            position: absolute;
+            cursor: grab;
+        }
+        
+        .shape:active {
+            cursor: grabbing;
+        }
+
+        .block {
+            width: 25px;
+            height: 25px;
+            border-radius: 4px;
+            box-shadow: inset 0 0 5px rgba(255,255,255,0.3);
+        }
+
+        /* Helper class saat balok ditarik */
+        .dragging {
+            opacity: 0.8;
+            transform: scale(1.2); /* Membesar sedikit saat ditarik ala Android */
+            z-index: 1000;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <div class="header">
+            <div class="score-board" id="score">0</div>
+        </div>
+        <div id="grid"></div>
+        <div id="tray"></div>
+    </div>
+
+    <script>
+        // JAVASCRIPT: Logika Permainan
+
+        const gridElement = document.getElementById('grid');
+        const trayElement = document.getElementById('tray');
+        const scoreElement = document.getElementById('score');
+        
+        const GRID_SIZE = 8;
+        let grid = Array(GRID_SIZE).fill().map(() => Array(GRID_SIZE).fill(null));
+        let score = 0;
+
+        // Daftar warna cerah untuk balok
+        const colors = ['#f94144', '#f3722c', '#f8961e', '#90be6d', '#43aa8b', '#4d908e', '#577590', '#277da1'];
+
+        // Desain bentuk balok (1 berarti ada balok, 0 kosong)
+        const shapes = [
+            [[1, 1], [1, 1]], // Kotak 2x2
+            [[1, 1, 1, 1]],   // Garis 1x4
+            [[1], [1], [1], [1]], // Garis 4x1 vertikal
+            [[1, 1, 1]],      // Garis 1x3
+            [[1, 1], [1, 0]], // L kecil
+            [[1]]             // 1x1 titik
+        ];
+
+        // 1. Membuat Papan Permainan (Grid)
+        function createGrid() {
+            gridElement.innerHTML = '';
+            for (let r = 0; r < GRID_SIZE; r++) {
+                for (let c = 0; c < GRID_SIZE; c++) {
+                    const cell = document.createElement('div');
+                    cell.classList.add('cell');
+                    cell.dataset.row = r;
+                    cell.dataset.col = c;
+                    gridElement.appendChild(cell);
+                }
+            }
+        }
+
+        // 2. Menghasilkan Balok Pilihan di Tray
+        function spawnShapes() {
+            trayElement.innerHTML = '';
+            for (let i = 0; i < 3; i++) {
+                const shapeData = shapes[Math.floor(Math.random() * shapes.length)];
+                const color = colors[Math.floor(Math.random() * colors.length)];
+                createShapeElement(shapeData, color, i);
+            }
+        }
+
+        // Membuat elemen balok yang bisa di-drag
+        function createShapeElement(matrix, color, index) {
+            const container = document.createElement('div');
+            container.classList.add('shape-container');
+
+            const shapeEl = document.createElement('div');
+            shapeEl.classList.add('shape');
+            
+            // Atur grid CSS berdasarkan matriks bentuk
+            shapeEl.style.gridTemplateRows = `repeat(${matrix.length}, 25px)`;
+            shapeEl.style.gridTemplateColumns = `repeat(${matrix[0].length}, 25px)`;
+
+            matrix.forEach(row => {
+                row.forEach(val => {
+                    const block = document.createElement('div');
+                    if (val === 1) {
+                        block.classList.add('block');
+                        block.style.backgroundColor = color;
+                    }
+                    shapeEl.appendChild(block);
+                });
+            });
+
+            // Logika Drag and Drop (Mouse & Touch)
+            let isDragging = false;
+            let startX, startY;
+
+            shapeEl.addEventListener('pointerdown', (e) => {
+                isDragging = true;
+                shapeEl.classList.add('dragging');
+                
+                // Menghitung posisi awal klik/sentuhan
+                const rect = shapeEl.getBoundingClientRect();
+                startX = e.clientX - rect.left;
+                startY = e.clientY - rect.top;
+                
+                // Mengubah posisi jadi absolute agar bisa melayang bebas
+                shapeEl.style.position = 'fixed';
+                moveShape(e.clientX, e.clientY);
+            });
+
+            document.addEventListener('pointermove', (e) => {
+                if (!isDragging) return;
+                moveShape(e.clientX, e.clientY);
+            });
+
+            document.addEventListener('pointerup', (e) => {
+                if (!isDragging) return;
+                isDragging = false;
+                shapeEl.classList.remove('dragging');
+                
+                // Cek apakah balok dijatuhkan di atas grid
+                if (!tryPlaceShape(shapeEl, matrix, color, e.clientX, e.clientY)) {
+                    // Jika gagal ditaruh, kembalikan ke tray
+                    shapeEl.style.position = 'absolute';
+                    shapeEl.style.left = '';
+                    shapeEl.style.top = '';
+                } else {
+                    // Jika berhasil, hapus dari tray
+                    shapeEl.remove();
+                    checkLines(); // Cek apakah ada garis yang penuh
+                    // Jika tray kosong, munculkan balok baru
+                    if (trayElement.children.length === 0 || Array.from(trayElement.children).every(c => c.innerHTML === '')) {
+                        spawnShapes();
+                    }
+                }
+            });
+
+            function moveShape(x, y) {
+                // Menyesuaikan posisi balok tepat di bawah jari/mouse
+                shapeEl.style.left = (x - startX) + 'px';
+                shapeEl.style.top = (y - startY - 40) + 'px'; // -40 agar balok ada sedikit di atas jari (khas game mobile)
+            }
+
+            container.appendChild(shapeEl);
+            trayElement.appendChild(container);
+        }
+
+        // 3. Menempatkan Balok ke Grid
+        function tryPlaceShape(shapeEl, matrix, color, clientX, clientY) {
+            // Ambil informasi kotak pertama di grid
+            const firstCell = document.querySelector('.cell[data-row="0"][data-col="0"]');
+            const gridRect = gridElement.getBoundingClientRect();
+            const cellRect = firstCell.getBoundingClientRect();
+            const cellSize = cellRect.width;
+
+            // Cari tahu sel mana yang berada di bawah posisi tengah jari/mouse
+            const col = Math.floor((clientX - gridRect.left) / cellSize);
+            const row = Math.floor((clientY - gridRect.top) / cellSize);
+
+            // Validasi apakah posisi valid
+            if (row < 0 || row + matrix.length > GRID_SIZE || col < 0 || col + matrix[0].length > GRID_SIZE) {
+                return false; // Keluar dari batas grid
+            }
+
+            // Cek apakah area tersebut kosong
+            for (let r = 0; r < matrix.length; r++) {
+                for (let c = 0; c < matrix[r].length; c++) {
+                    if (matrix[r][c] === 1 && grid[row + r][col + c] !== null) {
+                        return false; // Ada balok lain yang menghalangi
+                    }
+                }
+            }
+
+            // Tempatkan balok secara permanen
+            for (let r = 0; r < matrix.length; r++) {
+                for (let c = 0; c < matrix[r].length; c++) {
+                    if (matrix[r][c] === 1) {
+                        grid[row + r][col + c] = color;
+                        const cellEl = document.querySelector(`.cell[data-row="${row + r}"][data-col="${col + c}"]`);
+                        cellEl.style.backgroundColor = color;
+                        cellEl.style.boxShadow = "inset 0 0 5px rgba(255,255,255,0.3)";
+                    }
+                }
+            }
+            
+            // Tambah skor berdasarkan jumlah kotak
+            score += matrix.flat().filter(val => val === 1).length * 10;
+            updateScore();
+            return true;
+        }
+
+        // 4. Mengecek Garis Penuh (Menghancurkan Baris/Kolom)
+        function checkLines() {
+            let rowsToClear = [];
+            let colsToClear = [];
+
+            // Cek Baris
+            for (let r = 0; r < GRID_SIZE; r++) {
+                if (grid[r].every(cell => cell !== null)) {
+                    rowsToClear.push(r);
+                }
+            }
+
+            // Cek Kolom
+            for (let c = 0; c < GRID_SIZE; c++) {
+                let isFull = true;
+                for (let r = 0; r < GRID_SIZE; r++) {
+                    if (grid[r][c] === null) isFull = false;
+                }
+                if (isFull) colsToClear.push(c);
+            }
+
+            // Hapus baris & kolom yang penuh
+            rowsToClear.forEach(r => {
+                for (let c = 0; c < GRID_SIZE; c++) clearCell(r, c);
+                score += 100;
+            });
+
+            colsToClear.forEach(c => {
+                for (let r = 0; r < GRID_SIZE; r++) clearCell(r, c);
+                if (!rowsToClear.includes(0)) score += 100; // Hindari hitung dobel
+            });
+
+            if (rowsToClear.length > 0 || colsToClear.length > 0) updateScore();
+        }
+
+        function clearCell(r, c) {
+            grid[r][c] = null;
+            const cellEl = document.querySelector(`.cell[data-row="${r}"][data-col="${c}"]`);
+            cellEl.style.backgroundColor = 'var(--cell-bg)';
+            cellEl.style.boxShadow = 'none';
+        }
+
+        function updateScore() {
+            scoreElement.innerText = score;
+        }
+
+        // Inisialisasi Game
+        createGrid();
+        spawnShapes();
+
+    </script>
+</body>
+</html>
