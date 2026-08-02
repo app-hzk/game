@@ -3,13 +3,12 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Block Blast Clone</title>
+    <title>Block Blast Clone - v0.0.1</title>
     <style>
-        /* CSS: Desain UI/UX ala Aplikasi Android */
         :root {
-            --bg-color: #5c7cfa; /* Warna biru cerah ala langit */
-            --grid-bg: #1a1b41;  /* Warna grid gelap */
-            --cell-bg: #2b2e59;  /* Warna sel kosong */
+            --bg-color: #5c7cfa;
+            --grid-bg: #1a1b41;
+            --cell-bg: #2b2e59;
             --text-color: #ffffff;
         }
 
@@ -18,7 +17,7 @@
             margin: 0;
             padding: 0;
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            touch-action: none; /* Mencegah layar bergeser saat main di HP */
+            touch-action: none;
         }
 
         body {
@@ -44,12 +43,27 @@
         .header {
             width: 100%;
             display: flex;
-            justify-content: center;
+            justify-content: space-between;
+            align-items: center;
             margin-bottom: 20px;
+            padding: 0 10px;
         }
 
-        .score-board {
-            font-size: 48px;
+        .score-box {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .score-label {
+            font-size: 12px;
+            opacity: 0.8;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .score-value {
+            font-size: 32px;
             font-weight: bold;
             text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
         }
@@ -61,11 +75,11 @@
             grid-template-rows: repeat(8, 1fr);
             gap: 2px;
             background-color: var(--grid-bg);
-            padding: 4px;
-            border-radius: 8px;
+            padding: 6px;
+            border-radius: 12px;
             width: 100%;
-            aspect-ratio: 1 / 1; /* Selalu persegi */
-            box-shadow: 0 10px 20px rgba(0,0,0,0.2);
+            aspect-ratio: 1 / 1;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.3);
         }
 
         .cell {
@@ -73,16 +87,31 @@
             border-radius: 4px;
             width: 100%;
             height: 100%;
-            transition: background-color 0.2s;
+            transition: background-color 0.2s, transform 0.2s;
+        }
+
+        /* Animasi Meledak saat Baris Penuh */
+        @keyframes explode {
+            0% { transform: scale(1); background-color: #ffffff; filter: brightness(2); }
+            50% { transform: scale(1.15); background-color: #ffeb3b; }
+            100% { transform: scale(1); background-color: var(--cell-bg); }
+        }
+
+        .cell.clearing {
+            animation: explode 0.35s ease-out;
         }
 
         /* Area Pilihan Balok di Bawah */
         #tray {
             display: flex;
-            justify-content: space-between;
+            justify-content: space-around;
+            align-items: center;
             width: 100%;
             margin-top: 30px;
-            height: 100px;
+            height: 120px;
+            background: rgba(0,0,0,0.1);
+            border-radius: 12px;
+            padding: 10px;
         }
 
         .shape-container {
@@ -106,16 +135,15 @@
         }
 
         .block {
-            width: 25px;
-            height: 25px;
+            width: 22px;
+            height: 22px;
             border-radius: 4px;
-            box-shadow: inset 0 0 5px rgba(255,255,255,0.3);
+            box-shadow: inset 0 0 5px rgba(255,255,255,0.4);
         }
 
-        /* Helper class saat balok ditarik */
         .dragging {
-            opacity: 0.8;
-            transform: scale(1.2); /* Membesar sedikit saat ditarik ala Android */
+            opacity: 0.85;
+            transform: scale(1.15);
             z-index: 1000;
         }
     </style>
@@ -124,27 +152,59 @@
 
     <div id="game-container">
         <div class="header">
-            <div class="score-board" id="score">0</div>
+            <div class="score-box">
+                <span class="score-label">High Score</span>
+                <span class="score-value" id="high-score">0</span>
+            </div>
+            <div class="score-box">
+                <span class="score-label">Score</span>
+                <span class="score-value" id="score">0</span>
+            </div>
         </div>
         <div id="grid"></div>
         <div id="tray"></div>
     </div>
 
     <script>
-        // JAVASCRIPT: Logika Permainan
-
         const gridElement = document.getElementById('grid');
         const trayElement = document.getElementById('tray');
         const scoreElement = document.getElementById('score');
+        const highScoreElement = document.getElementById('high-score');
         
         const GRID_SIZE = 8;
         let grid = Array(GRID_SIZE).fill().map(() => Array(GRID_SIZE).fill(null));
         let score = 0;
+        let highScore = localStorage.getItem('blockBlastHighScore') || 0;
+        highScoreElement.innerText = highScore;
 
-        // Daftar warna cerah untuk balok
+        // Web Audio API untuk Sound Effects (Tanpa file eksternal)
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        function playSound(type) {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+
+            if (type === 'place') {
+                osc.frequency.setValueAtTime(320, audioCtx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(150, audioCtx.currentTime + 0.08);
+                gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.08);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.08);
+            } else if (type === 'clear') {
+                osc.frequency.setValueAtTime(400, audioCtx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(800, audioCtx.currentTime + 0.25);
+                gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.25);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.25);
+            }
+        }
+
         const colors = ['#f94144', '#f3722c', '#f8961e', '#90be6d', '#43aa8b', '#4d908e', '#577590', '#277da1'];
 
-        // Desain bentuk balok (1 berarti ada balok, 0 kosong)
         const shapes = [
             [[1, 1], [1, 1]], // Kotak 2x2
             [[1, 1, 1, 1]],   // Garis 1x4
@@ -154,7 +214,6 @@
             [[1]]             // 1x1 titik
         ];
 
-        // 1. Membuat Papan Permainan (Grid)
         function createGrid() {
             gridElement.innerHTML = '';
             for (let r = 0; r < GRID_SIZE; r++) {
@@ -168,27 +227,24 @@
             }
         }
 
-        // 2. Menghasilkan Balok Pilihan di Tray
         function spawnShapes() {
             trayElement.innerHTML = '';
             for (let i = 0; i < 3; i++) {
                 const shapeData = shapes[Math.floor(Math.random() * shapes.length)];
                 const color = colors[Math.floor(Math.random() * colors.length)];
-                createShapeElement(shapeData, color, i);
+                createShapeElement(shapeData, color);
             }
         }
 
-        // Membuat elemen balok yang bisa di-drag
-        function createShapeElement(matrix, color, index) {
+        function createShapeElement(matrix, color) {
             const container = document.createElement('div');
             container.classList.add('shape-container');
 
             const shapeEl = document.createElement('div');
             shapeEl.classList.add('shape');
             
-            // Atur grid CSS berdasarkan matriks bentuk
-            shapeEl.style.gridTemplateRows = `repeat(${matrix.length}, 25px)`;
-            shapeEl.style.gridTemplateColumns = `repeat(${matrix[0].length}, 25px)`;
+            shapeEl.style.gridTemplateRows = `repeat(${matrix.length}, 22px)`;
+            shapeEl.style.gridTemplateColumns = `repeat(${matrix[0].length}, 22px)`;
 
             matrix.forEach(row => {
                 row.forEach(val => {
@@ -201,7 +257,6 @@
                 });
             });
 
-            // Logika Drag and Drop (Mouse & Touch)
             let isDragging = false;
             let startX, startY;
 
@@ -209,12 +264,10 @@
                 isDragging = true;
                 shapeEl.classList.add('dragging');
                 
-                // Menghitung posisi awal klik/sentuhan
                 const rect = shapeEl.getBoundingClientRect();
                 startX = e.clientX - rect.left;
                 startY = e.clientY - rect.top;
                 
-                // Mengubah posisi jadi absolute agar bisa melayang bebas
                 shapeEl.style.position = 'fixed';
                 moveShape(e.clientX, e.clientY);
             });
@@ -229,17 +282,16 @@
                 isDragging = false;
                 shapeEl.classList.remove('dragging');
                 
-                // Cek apakah balok dijatuhkan di atas grid
-                if (!tryPlaceShape(shapeEl, matrix, color, e.clientX, e.clientY)) {
-                    // Jika gagal ditaruh, kembalikan ke tray
+                if (!tryPlaceShape(shapeEl, matrix, color)) {
+                    // Kembalikan ke tray jika tidak valid
                     shapeEl.style.position = 'absolute';
                     shapeEl.style.left = '';
                     shapeEl.style.top = '';
                 } else {
-                    // Jika berhasil, hapus dari tray
+                    playSound('place');
                     shapeEl.remove();
-                    checkLines(); // Cek apakah ada garis yang penuh
-                    // Jika tray kosong, munculkan balok baru
+                    checkLines();
+                    
                     if (trayElement.children.length === 0 || Array.from(trayElement.children).every(c => c.innerHTML === '')) {
                         spawnShapes();
                     }
@@ -247,72 +299,71 @@
             });
 
             function moveShape(x, y) {
-                // Menyesuaikan posisi balok tepat di bawah jari/mouse
+                // Geser posisi balok sedikit ke atas jari (offset 60px) agar tidak tertutup jari saat disentuh di HP
                 shapeEl.style.left = (x - startX) + 'px';
-                shapeEl.style.top = (y - startY - 40) + 'px'; // -40 agar balok ada sedikit di atas jari (khas game mobile)
+                shapeEl.style.top = (y - startY - 60) + 'px';
             }
 
             container.appendChild(shapeEl);
             trayElement.appendChild(container);
         }
 
-        // 3. Menempatkan Balok ke Grid
-        function tryPlaceShape(shapeEl, matrix, color, clientX, clientY) {
-            // Ambil informasi kotak pertama di grid
-            const firstCell = document.querySelector('.cell[data-row="0"][data-col="0"]');
+        // Perhitungan akurat Drag & Drop berdasarkan posisi relatif grid
+        function tryPlaceShape(shapeEl, matrix) {
+            const shapeRect = shapeEl.getBoundingClientRect();
             const gridRect = gridElement.getBoundingClientRect();
+            const firstCell = document.querySelector('.cell');
             const cellRect = firstCell.getBoundingClientRect();
-            const cellSize = cellRect.width;
+            
+            // Total ukuran sel termasuk gap CSS (2px)
+            const cellTotalSize = cellRect.width + 2;
 
-            // Cari tahu sel mana yang berada di bawah posisi tengah jari/mouse
-            const col = Math.floor((clientX - gridRect.left) / cellSize);
-            const row = Math.floor((clientY - gridRect.top) / cellSize);
+            // Hitung baris dan kolom target secara presisi menggunakan Math.round
+            const relX = shapeRect.left - gridRect.left;
+            const relY = (shapeRect.top - 60) - gridRect.top; // Sesuaikan offset drag
 
-            // Validasi apakah posisi valid
+            const col = Math.round(relX / cellTotalSize);
+            const row = Math.round(relY / cellTotalSize);
+
+            // Validasi batas grid
             if (row < 0 || row + matrix.length > GRID_SIZE || col < 0 || col + matrix[0].length > GRID_SIZE) {
-                return false; // Keluar dari batas grid
+                return false;
             }
 
-            // Cek apakah area tersebut kosong
+            // Validasi apakah area bertabrakan dengan balok lain
             for (let r = 0; r < matrix.length; r++) {
                 for (let c = 0; c < matrix[r].length; c++) {
                     if (matrix[r][c] === 1 && grid[row + r][col + c] !== null) {
-                        return false; // Ada balok lain yang menghalangi
+                        return false;
                     }
                 }
             }
 
-            // Tempatkan balok secara permanen
+            // Tempatkan balok
             for (let r = 0; r < matrix.length; r++) {
                 for (let c = 0; c < matrix[r].length; c++) {
                     if (matrix[r][c] === 1) {
                         grid[row + r][col + c] = color;
                         const cellEl = document.querySelector(`.cell[data-row="${row + r}"][data-col="${col + c}"]`);
                         cellEl.style.backgroundColor = color;
-                        cellEl.style.boxShadow = "inset 0 0 5px rgba(255,255,255,0.3)";
+                        cellEl.style.boxShadow = "inset 0 0 5px rgba(255,255,255,0.4)";
                     }
                 }
             }
             
-            // Tambah skor berdasarkan jumlah kotak
             score += matrix.flat().filter(val => val === 1).length * 10;
             updateScore();
             return true;
         }
 
-        // 4. Mengecek Garis Penuh (Menghancurkan Baris/Kolom)
         function checkLines() {
             let rowsToClear = [];
             let colsToClear = [];
 
-            // Cek Baris
             for (let r = 0; r < GRID_SIZE; r++) {
-                if (grid[r].every(cell => cell !== null)) {
-                    rowsToClear.push(r);
-                }
+                if (grid[r].every(cell => cell !== null)) rowsToClear.push(r);
             }
 
-            // Cek Kolom
             for (let c = 0; c < GRID_SIZE; c++) {
                 let isFull = true;
                 for (let r = 0; r < GRID_SIZE; r++) {
@@ -321,35 +372,129 @@
                 if (isFull) colsToClear.push(c);
             }
 
-            // Hapus baris & kolom yang penuh
+            if (rowsToClear.length > 0 || colsToClear.length > 0) {
+                playSound('clear');
+            }
+
             rowsToClear.forEach(r => {
-                for (let c = 0; c < GRID_SIZE; c++) clearCell(r, c);
-                score += 100;
+                for (let c = 0; c < GRID_SIZE; c++) animateClearCell(r, c);
+                score += 150;
             });
 
             colsToClear.forEach(c => {
-                for (let r = 0; r < GRID_SIZE; r++) clearCell(r, c);
-                if (!rowsToClear.includes(0)) score += 100; // Hindari hitung dobel
+                for (let r = 0; r < GRID_SIZE; r++) animateClearCell(r, c);
+                score += 150;
             });
 
             if (rowsToClear.length > 0 || colsToClear.length > 0) updateScore();
         }
 
-        function clearCell(r, c) {
+        function animateClearCell(r, c) {
             grid[r][c] = null;
             const cellEl = document.querySelector(`.cell[data-row="${r}"][data-col="${c}"]`);
-            cellEl.style.backgroundColor = 'var(--cell-bg)';
-            cellEl.style.boxShadow = 'none';
+            cellEl.classList.add('clearing');
+            setTimeout(() => {
+                cellEl.style.backgroundColor = 'var(--cell-bg)';
+                cellEl.style.boxShadow = 'none';
+                cellEl.classList.remove('clearing');
+            }, 300);
+        }
+
+        let color = '#f94144'; // Variabel warna sementara saat penempatan
+        // Update fungsi createShapeElement agar menyimpan warna per bentuk
+        // (Timpa sedikit referensi warna di dalam fungsi spawn)
+        const oldSpawn = spawnShapes;
+        spawnShapes = function() {
+            trayElement.innerHTML = '';
+            for (let i = 0; i < 3; i++) {
+                const shapeData = shapes[Math.floor(Math.random() * shapes.length)];
+                const shapeColor = colors[Math.floor(Math.random() * colors.length)];
+                createCustomShape(shapeData, shapeColor);
+            }
+        };
+
+        function createCustomShape(matrix, shapeColor) {
+            const container = document.createElement('div');
+            container.classList.add('shape-container');
+
+            const shapeEl = document.createElement('div');
+            shapeEl.classList.add('shape');
+            
+            shapeEl.style.gridTemplateRows = `repeat(${matrix.length}, 22px)`;
+            shapeEl.style.gridTemplateColumns = `repeat(${matrix[0].length}, 22px)`;
+
+            matrix.forEach(row => {
+                row.forEach(val => {
+                    const block = document.createElement('div');
+                    if (val === 1) {
+                        block.classList.add('block');
+                        block.style.backgroundColor = shapeColor;
+                    }
+                    shapeEl.appendChild(block);
+                });
+            });
+
+            let isDragging = false;
+            let startX, startY;
+
+            shapeEl.addEventListener('pointerdown', (e) => {
+                isDragging = true;
+                shapeEl.classList.add('dragging');
+                color = shapeColor; // Set warna aktif
+                
+                const rect = shapeEl.getBoundingClientRect();
+                startX = e.clientX - rect.left;
+                startY = e.clientY - rect.top;
+                
+                shapeEl.style.position = 'fixed';
+                moveShape(e.clientX, e.clientY);
+            });
+
+            document.addEventListener('pointermove', (e) => {
+                if (!isDragging) return;
+                moveShape(e.clientX, e.clientY);
+            });
+
+            document.addEventListener('pointerup', (e) => {
+                if (!isDragging) return;
+                isDragging = false;
+                shapeEl.classList.remove('dragging');
+                
+                if (!tryPlaceShape(shapeEl, matrix)) {
+                    shapeEl.style.position = 'absolute';
+                    shapeEl.style.left = '';
+                    shapeEl.style.top = '';
+                } else {
+                    playSound('place');
+                    shapeEl.remove();
+                    checkLines();
+                    
+                    if (trayElement.children.length === 0 || Array.from(trayElement.children).every(c => c.innerHTML === '')) {
+                        spawnShapes();
+                    }
+                }
+            });
+
+            function moveShape(x, y) {
+                shapeEl.style.left = (x - startX) + 'px';
+                shapeEl.style.top = (y - startY - 60) + 'px';
+            }
+
+            container.appendChild(shapeEl);
+            trayElement.appendChild(container);
         }
 
         function updateScore() {
             scoreElement.innerText = score;
+            if (score > highScore) {
+                highScore = score;
+                highScoreElement.innerText = highScore;
+                localStorage.setItem('blockBlastHighScore', highScore);
+            }
         }
 
-        // Inisialisasi Game
         createGrid();
         spawnShapes();
-
     </script>
 </body>
 </html>
